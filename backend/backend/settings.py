@@ -5,7 +5,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 
 SECRET_KEY = 'django-insecure-restored-key-please-change-in-production'
 
-DEBUG = True
+DEBUG = False 
 
 ALLOWED_HOSTS = ['*']
 
@@ -53,10 +53,16 @@ TEMPLATES = [
 
 WSGI_APPLICATION = 'backend.wsgi.application'
 
+import os
+
 DATABASES = {
-    'default': {
-        'ENGINE': 'django.db.backends.sqlite3',
-        'NAME': BASE_DIR / 'db.sqlite3',
+    "default": {
+        "ENGINE": "django.db.backends.postgresql",
+        "NAME": os.environ.get("eit_erp_database"),
+        "USER": os.environ.get("eit_erp_database_user"),
+        "PASSWORD": os.environ.get("b6Wdrhn0feYDT8vNL488rzuddudLRe0v"),
+        "HOST": os.environ.get("dpg-d6f9n3vgi27c73cpq2rg-a"),
+        "PORT": os.environ.get("5432"),
     }
 }
 
