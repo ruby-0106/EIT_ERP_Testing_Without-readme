@@ -1,302 +1,840 @@
 import React from "react"
 import ReactDOM from "react-dom/client"
+import { createPortal } from "react-dom"
+import { QuotationTemplate } from "./components/quotation-template.jsx"
 import Navigation from "./components/navigation.jsx"
+import { API_BASE_URL } from "./config"
+import { format, parseISO } from "date-fns"
+import { DayPicker, getDefaultClassNames } from "react-day-picker"
+import { Calendar as CalendarIcon, Plus, Trash, ArrowLeft, FileText, ClipboardList } from "lucide-react"
+import { CustomerCombobox } from "./components/customer-combobox.jsx"
 import "./index.css"
 
-function useQuotationState() {
-  const [customer, setCustomer] = React.useState({ name: "", company: "", email: "", phone: "" })
-  const [details, setDetails] = React.useState({ number: "", date: new Date().toISOString().slice(0, 10), expires: "", currency: "THB", salesperson: "" })
-  const [crm, setCrm] = React.useState({ stage: "Draft", probability: 20, nextActivity: "", note: "" })
-  const [items, setItems] = React.useState([{ product: "", description: "", qty: 1, price: 0, tax: 0 }])
-
-  React.useEffect(() => {
+function DateField({ value, onChange, placeholder = "DD/MM/YYYY" }) {
+  const [open, setOpen] = React.useState(false)
+  const containerRef = React.useRef(null)
+  const defaultClassNames = getDefaultClassNames()
+  const selected = (() => {
     try {
-      const po = localStorage.getItem("poInbound")
-      if (po) {
-        const data = JSON.parse(po)
-        if (data.customer) setCustomer((prev) => ({ ...prev, ...data.customer }))
-        if (Array.isArray(data.items) && data.items.length) setItems(data.items)
-        localStorage.removeItem("poInbound")
-      }
-    } catch {}
-    if (!details.number) {
-      const d = new Date()
-      const id = `Q-${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}-${String(d.getHours()).padStart(2, "0")}${String(d.getMinutes()).padStart(2, "0")}`
-      setDetails((prev) => ({ ...prev, number: id }))
-    }
-  }, [])
-
-  const addItem = () => setItems((prev) => [...prev, { product: "", description: "", qty: 1, price: 0, tax: 0 }])
-  const removeItem = (i) => setItems((prev) => prev.filter((_, idx) => idx !== i))
-  const updateItem = (i, field, value) => setItems((prev) => prev.map((row, idx) => (idx === i ? { ...row, [field]: field === "qty" || field === "price" || field === "tax" ? Number(value) : value } : row)))
-
-  const subtotal = items.reduce((sum, it) => sum + it.qty * it.price, 0)
-  const taxTotal = items.reduce((sum, it) => sum + it.qty * it.price * (it.tax / 100), 0)
-  const total = subtotal + taxTotal
-
-  const save = () => {
-    const payload = { customer, details, crm, items, totals: { subtotal, taxTotal, total } }
-    localStorage.setItem("quotationDraft", JSON.stringify(payload))
-    try {
-      const key = `history:${customer.email || customer.phone || customer.name || details.number}`
-      const existing = JSON.parse(localStorage.getItem(key) || "{}")
-      const quotations = Array.isArray(existing.quotations) ? existing.quotations : []
-      quotations.push({ ...payload, savedAt: new Date().toISOString() })
-      localStorage.setItem(key, JSON.stringify({ ...existing, customer, quotations }))
-    } catch {}
-  }
-  const print = () => window.print()
-  const exportPdf = async () => {
-    const el = document.getElementById("quotation-document")
-    if (!el) return
-    const tryLoad = (src) =>
-      new Promise((resolve, reject) => {
-        if (window.html2pdf) return resolve()
-        const s = document.createElement("script")
-        s.src = src
-        s.onload = () => resolve()
-        s.onerror = () => reject()
-        document.head.appendChild(s)
-      })
-    try {
-      await tryLoad("https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js")
+      return value ? parseISO(value) : undefined
     } catch {
-      try {
-        await tryLoad("https://unpkg.com/html2pdf.js@0.10.1/dist/html2pdf.bundle.min.js")
-      } catch {
-        try {
-          await tryLoad("https://cdn.jsdelivr.net/npm/html2pdf.js@0.10.1/dist/html2pdf.bundle.min.js")
-        } catch {
-          window.print()
-          return
-        }
-      }
+      return undefined
     }
-    const opt = { margin: 10, filename: `Quotation_${details.number}.pdf`, image: { type: "jpeg", quality: 0.98 }, html2canvas: { scale: 2 }, jsPDF: { unit: "mm", format: "a4", orientation: "portrait" } }
-    const clone = el.cloneNode(true)
-    clone.style.position = "fixed"
-    clone.style.left = "-10000px"
-    clone.style.top = "0"
-    clone.style.display = "block"
-    document.body.appendChild(clone)
+  })()
+  const display = (() => {
     try {
-      await window.html2pdf().set(opt).from(clone).save()
-    } finally {
-      document.body.removeChild(clone)
+      return selected ? format(selected, "dd/MM/yyyy") : ""
+    } catch {
+      return ""
     }
-  }
-
-  return { customer, setCustomer, details, setDetails, crm, setCrm, items, addItem, removeItem, updateItem, subtotal, taxTotal, total, save, print, exportPdf }
-}
-
-function QuotationDocument({ q }) {
-  const sym = q.details.currency === "THB" ? "฿" : q.details.currency === "USD" ? "$" : q.details.currency === "EUR" ? "€" : q.details.currency === "GBP" ? "£" : q.details.currency
+  })()
+  React.useEffect(() => {
+    if (!open) return
+    const handle = (e) => {
+      const el = containerRef.current
+      if (el && !el.contains(e.target)) setOpen(false)
+    }
+    const handleKey = (e) => {
+      if (e.key === "Escape") setOpen(false)
+    }
+    document.addEventListener("mousedown", handle)
+    document.addEventListener("touchstart", handle, { passive: true })
+    document.addEventListener("keydown", handleKey)
+    return () => {
+      document.removeEventListener("mousedown", handle)
+      document.removeEventListener("touchstart", handle)
+      document.removeEventListener("keydown", handleKey)
+    }
+  }, [open])
   return (
-    <div className="bg-white rounded-xl border shadow-sm p-8 print:shadow-none print:border-0">
-      <div className="flex items-start justify-between mb-8">
-        <div className="flex items-center gap-3">
-          <div className="w-12 h-12 bg-[#3D56A6] rounded flex items-center justify-center">
-            <img src="/eit-icon.png" alt="EIT" className="w-8 h-8" />
-          </div>
-          <div className="leading-tight">
-            <div className="text-[#3D56A6] font-bold text-lg">EIT Lasertechnik</div>
-            <div className="text-gray-500 text-sm">Quotation</div>
-          </div>
+    <div ref={containerRef} className="relative inline-block w-full">
+      <input
+        type="text"
+        value={display}
+        placeholder={placeholder}
+        onClick={() => setOpen((o) => !o)}
+        readOnly
+        className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:ring-2 focus:ring-[#2D4485]/20 focus:border-[#2D4485] outline-none"
+      />
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-700"
+        aria-label="Open calendar"
+      >
+        <CalendarIcon className="size-4" aria-hidden="true" />
+      </button>
+      {open && (
+        <div onMouseDown={(e) => e.stopPropagation()} className="absolute left-1/2 -translate-x-1/2 top-[calc(100%+2px)] z-50 bg-white border border-slate-200 rounded-[22px] shadow-xl p-4 w-[340px]">
+          <DayPicker
+            mode="single"
+            selected={selected}
+            onSelect={(d) => {
+              if (!d) return
+              const v = format(d, "yyyy-MM-dd")
+              onChange(v)
+            }}
+            captionLayout="buttons"
+            classNames={{
+              root: `w-fit ${defaultClassNames.root}`,
+              months: `flex flex-col ${defaultClassNames.months}`,
+              month: `rounded-2xl pt-8 ${defaultClassNames.month}`,
+              caption: `relative h-8 ${defaultClassNames.caption}`,
+              nav: `absolute left-3 right-3 top-0 flex items-center justify-between ${defaultClassNames.nav}`,
+              nav_button: `p-2 rounded-full hover:bg-slate-100 ${defaultClassNames.nav_button}`,
+              nav_button_previous: `${defaultClassNames.nav_button_previous}`,
+              nav_button_next: `${defaultClassNames.nav_button_next}`,
+              caption_label: `absolute left-1/2 -translate-x-1/2 top-0 h-8 leading-8 text-center font-semibold uppercase tracking-wide text-[#2D4485] ${defaultClassNames.caption_label}`,
+              table: `w-full border-collapse`,
+              weekdays: `flex justify-between border-b border-slate-200 pb-2 ${defaultClassNames.weekdays}`,
+              weekday: `text-slate-500 flex-1 text-sm text-center ${defaultClassNames.weekday}`,
+              week: `grid grid-cols-7 mt-2 ${defaultClassNames.week}`,
+              day: `mx-auto size-10 flex items-center justify-center rounded-full hover:bg-blue-50 ${defaultClassNames.day}`,
+              today: `bg-[#D6E4FF] text-[#2D4485] font-semibold ${defaultClassNames.today}`,
+              outside: `text-slate-400 ${defaultClassNames.outside}`,
+              disabled: `${defaultClassNames.disabled}`,
+            }}
+            modifiersClassNames={{
+              selected: "border-2 border-[#2D4485]/30 !bg-transparent text-[#2D4485] font-semibold",
+            }}
+          />
         </div>
-        <div className="text-right">
-          <div className="text-2xl font-bold text-[#3D56A6] tracking-wide">QUOTATION</div>
-          <div className="mt-2 text-sm text-gray-700">Quotation Number : <span className="font-semibold">{q.details.number}</span></div>
-          <div className="text-sm text-gray-700">Quote Date : <span className="font-semibold">{q.details.date}</span></div>
-          <div className="text-sm text-gray-700">Valid Until : <span className="font-semibold">{q.details.expires || "-"}</span></div>
-        </div>
-      </div>
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
-        <div>
-          <div className="text-sm text-gray-600">Quote to:</div>
-          <div className="text-[#3D56A6] font-semibold text-lg">{q.customer.name || q.customer.company || "-"}</div>
-          <div className="text-gray-600 text-sm">{q.customer.company || ""}</div>
-          <div className="text-gray-600 text-sm">{q.customer.email || ""}</div>
-          <div className="text-gray-600 text-sm">{q.customer.phone || ""}</div>
-        </div>
-        <div className="md:text-right">
-          <div className="text-sm text-gray-600">Currency:</div>
-          <div className="text-gray-900 font-semibold">{q.details.currency}</div>
-        </div>
-      </div>
-      <div className="overflow-x-auto mb-6">
-        <table className="min-w-full text-sm">
-          <thead>
-            <tr className="bg-gray-100 text-gray-700">
-              <th className="p-2 text-left">QUANTITY</th>
-              <th className="p-2 text-left">ITEM DESCRIPTION</th>
-              <th className="p-2 text-left">PRICE</th>
-              <th className="p-2 text-left">AMOUNT</th>
-            </tr>
-          </thead>
-          <tbody>
-            {q.items.map((it, i) => {
-              const amount = it.qty * it.price
-              return (
-                <tr key={i} className="border-t">
-                  <td className="p-2">{it.qty}</td>
-                  <td className="p-2">{it.description || it.product}</td>
-                  <td className="p-2">{sym} {Number(it.price).toFixed(2)}</td>
-                  <td className="p-2">{sym} {amount.toFixed(2)}</td>
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
-      </div>
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
-        <div>
-          <div className="text-sm font-semibold text-gray-900 mb-2">Payment Method :</div>
-          <div className="text-sm text-gray-700">Account Name : EIT Lasertechnik</div>
-          <div className="text-sm text-gray-700">Bank/Credit Card</div>
-          <div className="text-sm text-gray-700">Paypal : hello@eitlasertechnik.com</div>
-        </div>
-        <div className="md:text-right">
-          <div className="flex justify-end">
-            <div className="w-56">
-              <div className="flex justify-between text-sm"><span className="text-gray-700">SUBTOTAL :</span><span className="font-semibold">{sym} {q.subtotal.toFixed(2)}</span></div>
-              <div className="flex justify-between text-sm"><span className="text-gray-700">TAX :</span><span className="font-semibold">{sym} {q.taxTotal.toFixed(2)}</span></div>
-              <div className="flex justify-between text-base mt-1"><span className="text-gray-900 font-semibold">TOTAL :</span><span className="font-bold text-[#3D56A6]">{sym} {q.total.toFixed(2)}</span></div>
-            </div>
-          </div>
-        </div>
-      </div>
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        <div>
-          <div className="text-sm font-semibold text-gray-900 mb-2">Terms & Conditions :</div>
-          <div className="text-sm text-gray-700">Please send payment within 30 days of receiving this quotation.</div>
-          <div className="text-sm text-gray-700">There may be a 1.5% interest charge per month on late payments.</div>
-        </div>
-        <div className="md:text-right">
-          <div className="inline-block">
-            <div className="text-3xl font-signature text-gray-700">EIT</div>
-            <div className="text-sm text-gray-700">EIT Lasertechnik</div>
-          </div>
-        </div>
-      </div>
-      <div className="mt-10 text-[#3D56A6] font-bold">Thank you for your business with us!</div>
+      )}
     </div>
   )
 }
 
+const parseNumber = (val) => {
+  if (typeof val === 'number') return val
+  if (!val) return 0
+  return parseFloat(String(val).replace(/,/g, ''))
+}
+
+function useQuotationState() {
+  const [customer, setCustomer] = React.useState({
+    company: "",
+    taxId: "",
+    address: "",
+    telephone: "",
+    fax: "",
+    attn: "",
+    div: "",
+    mobile: "",
+    email: ""
+  })
+
+  // Helper to get next quotation number
+  const getNextQuotationNumber = () => {
+    const quotations = []
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i)
+        if (key && key.startsWith("history:")) {
+          try {
+            const item = JSON.parse(localStorage.getItem(key))
+            if (item && Array.isArray(item.quotations)) {
+              quotations.push(...item.quotations)
+            }
+          } catch (e) {}
+        }
+      }
+    } catch (e) {
+      console.error("Error reading localStorage", e)
+    }
+
+    const currentYear = new Date().getFullYear()
+    const nums = quotations
+      .map(q => String(q.number || ""))
+      .map(s => {
+        // Match EIT QUO YYYY-XXXX format for the current year
+        const m = s.match(new RegExp(`^QUO ${currentYear}-(\\d{4})$`))
+        return m ? parseInt(m[1], 10) : null
+      })
+      .filter(n => Number.isFinite(n))
+    const next = (nums.length ? Math.max(...nums) + 1 : 1)
+    return `QUO ${currentYear}-${String(next).padStart(4, "0")}`
+  }
+
+  const [details, setDetails] = React.useState({
+    number: getNextQuotationNumber(),
+    date: new Date().toISOString().slice(0, 10),
+    validUntil: "",
+    currency: "THB",
+    deliveryTerms: "Ex-Works",
+    eit: null,
+    salesPerson: "",
+    eitMobile: " 000-000-0000",
+    eitTelephone: " 02-052-9544",
+    eitFax: " 02-052 9544",
+    eitAddress: "1/120 ซอยรามคําแหง 184 แขวงมีนบุรี เขตมีนบุรี กรุงเทพมหานคร 10510",
+    tradeTerms: "",
+    validity: "",
+    delivery: "",
+    shipmentLocation: "",
+    invoiceDate: "SAME AS DELIVERY DATE",
+    remark: "IN CASE OF PURCHASING THERE IS NO EXCHANGE GOODS AFTER PURCHASED PLEASE SEE WARRANTY CONDITION\nTHE INFORMATION ARE SUBJECT TO CHANGE WITH OUT NOTICE",
+    paymentTerms: ""
+  })
+
+  const [items, setItems] = React.useState([{ item: "", model: "", description: "", qty: 1, price: 0 }])
+  const [sourceKey, setSourceKey] = React.useState(null)
+  const [sourceIndex, setSourceIndex] = React.useState(null)
+  const [eitOptions, setEitOptions] = React.useState([])
+  const [customerOptions, setCustomerOptions] = React.useState([])
+
+  React.useEffect(() => {
+    fetch(`${API_BASE_URL}/api/deals/`)
+      .then(res => res.json())
+      .then(data => {
+        if (Array.isArray(data)) {
+          const unique = {}
+          data.forEach(d => {
+            if (d.customer_name && !unique[d.customer_name]) {
+              unique[d.customer_name] = d
+            }
+          })
+          setCustomerOptions(Object.values(unique))
+        }
+      })
+      .catch(err => console.error("Error loading deals for customers", err))
+  }, [])
+
+  React.useEffect(() => {
+    fetch(`${API_BASE_URL}/api/eits/`)
+      .then(res => res.json())
+      .then(data => {
+        if (Array.isArray(data)) {
+          setEitOptions(data)
+        } else {
+          console.error("EIT data is not an array:", data)
+          setEitOptions([])
+        }
+      })
+      .catch(err => {
+        console.error("Error loading EITs", err)
+        setEitOptions([])
+      })
+  }, [])
+
+  const total = items.reduce((sum, it) => sum + (parseNumber(it.qty) || 0) * (parseNumber(it.price) || 0), 0)
+
+  const addItem = () => setItems((prev) => [...prev, { item: "", model: "", description: "", qty: 1, price: 0 }])
+  const removeItem = (i) => setItems((prev) => prev.filter((_, idx) => idx !== i))
+  const updateItem = (i, field, value) =>
+    setItems((prev) =>
+      prev.map((row, idx) =>
+        idx === i ? { ...row, [field]: value } : row,
+      ),
+    )
+
+  // Load from URL params if present
+  React.useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    const key = params.get("key")
+    const index = params.get("index")
+
+    if (key && index !== null) {
+      setSourceKey(key)
+      setSourceIndex(parseInt(index, 10))
+
+      if (key === 'api') {
+        // Load from API
+        fetch(`${API_BASE_URL}/api/quotations/${index}/`)
+          .then(res => {
+            if (!res.ok) throw new Error("Failed to fetch")
+            return res.json()
+          })
+          .then(data => {
+            // Map API data to state
+            setCustomer({
+              company: data.customer_details?.company_name || "",
+              taxId: data.customer_details?.tax_id || "",
+              address: data.customer_details?.address || "",
+              telephone: data.customer_details?.phone || "",
+              fax: data.customer_details?.cus_fax || "",
+              attn: data.customer_details?.attn || "",
+              div: data.customer_details?.division || "",
+              mobile: data.customer_details?.mobile || "",
+              email: data.customer_details?.email || ""
+            })
+            setDetails({
+              number: data.qo_code,
+              date: data.created_date,
+              validUntil: "",
+              currency: "THB",
+              deliveryTerms: "Ex-Works",
+              salesPerson: data.eit_details?.organization_name || "",
+              eit: data.eit_details?.id || null,
+              eitMobile: data.eit_details?.eit_mobile || "",
+              eitTelephone: data.eit_details?.eit_telephone || "",
+              eitFax: data.eit_details?.eit_fax || "",
+              eitAddress: data.eit_details?.address || "",
+              tradeTerms: data.trade_terms || "",
+              validity: data.validity || "",
+              delivery: data.delivery || "",
+              shipmentLocation: data.shipment_location || "",
+              invoiceDate: data.invoice_date || "SAME AS DELIVERY DATE",
+              remark: data.remark || "",
+              paymentTerms: data.payment_terms || ""
+            })
+            const apiItems = data.quotation_items || data.items || data.products || []
+            if (apiItems.length > 0) {
+              setItems(apiItems.map(i => {
+                const qty = i.quantity || i.qty || 1
+                const total = parseFloat(i.quo_total || i.total || 0)
+                return {
+                  item: i.quo_item || i.item || "",
+                  model: i.quo_model || i.model || "",
+                  description: i.quo_description || i.description || "",
+                  qty: qty,
+                  price: qty > 0 ? total / qty : 0
+                }
+              }))
+            }
+          })
+          .catch(err => console.error("Error loading from API", err))
+      } else {
+        try {
+          const storedItem = JSON.parse(localStorage.getItem(key))
+          if (storedItem) {
+            if (storedItem.quotations && storedItem.quotations[index]) {
+              const qData = storedItem.quotations[index]
+              setDetails(prev => ({ ...prev, ...qData.details }))
+              setItems(qData.items || [])
+              if (storedItem.customer) {
+                 setCustomer(storedItem.customer)
+              }
+            }
+          }
+        } catch (e) {
+          console.error("Error loading quotation", e)
+        }
+      }
+    }
+  }, [])
+
+  return { customer, setCustomer, details, setDetails, items, addItem, removeItem, updateItem, total, sourceKey, sourceIndex, eitOptions, customerOptions }
+}
+
 function QuotationPage() {
   const q = useQuotationState()
+  const [openCreateConfirm, setOpenCreateConfirm] = React.useState(false)
+
+  const handlePrintPdf = async () => {
+    try {
+      const payload = {
+        details: q.details,
+        customer: q.customer,
+        items: q.items.map(i => ({
+          ...i,
+          qty: parseNumber(i.qty),
+          price: parseNumber(i.price)
+        })),
+        totals: { total: q.total }
+      }
+      const response = await fetch(`${API_BASE_URL}/api/generate-quotation-pdf/`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      })
+      if (!response.ok) throw new Error('Failed to generate PDF')
+      const blob = await response.blob()
+      const url = window.URL.createObjectURL(blob)
+      
+      const iframe = document.createElement('iframe')
+      iframe.style.display = 'none'
+      iframe.src = url
+      document.body.appendChild(iframe)
+      
+      setTimeout(() => {
+        iframe.contentWindow.focus()
+        iframe.contentWindow.print()
+      }, 500)
+
+      setTimeout(() => {
+        document.body.removeChild(iframe)
+        window.URL.revokeObjectURL(url)
+      }, 60000)
+    } catch (error) {
+      console.error("Error generating PDF:", error)
+      alert("Failed to generate PDF")
+    }
+  }
+
   return (
-    <main className="min-h-screen bg-white">
-      <div className="print:hidden">
-        <Navigation />
-      </div>
-      <section className="w-full py-10 px-4 sm:px-6 lg:px-8">
-       <div className="max-w-7xl mx-auto">
-          <div className="print:hidden relative z-10">
-            <div className="flex items-center justify-between mb-6">
-              <h1 className="text-2xl sm:text-3xl font-bold text-gray-900">Quotation</h1>
-              <div className="flex gap-2">
-                <button type="button" onClick={q.save} className="px-3 py-1.5 text-sm rounded-md border border-gray-300 bg-gray-100 text-gray-900 hover:bg-[#2D4485] hover:text-white">Save</button>
-                <button type="button" onClick={q.exportPdf} className="px-3 py-1.5 text-sm rounded-md border border-gray-300 bg-gray-100 text-gray-900 hover:bg-[#2D4485] hover:text-white">Download</button>
-                <button type="button" onClick={q.print} className="px-3 py-1.5 text-sm rounded-md border border-gray-300 bg-gray-100 text-gray-900 hover:bg-[#2D4485] hover:text-white">Export PDF</button>
-              </div>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 print:hidden">
-            <div className="lg:col-span-2 space-y-6">
-              <div className="bg-white rounded-xl shadow-sm border p-6">
-                <h2 className="text-lg font-semibold text-gray-900 mb-4">Customer</h2>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <input value={q.customer.name} onChange={(e) => q.setCustomer({ ...q.customer, name: e.target.value })} placeholder="Customer name" className="w-full rounded-md border border-gray-300 px-3 py-2" />
-                  <input value={q.customer.company} onChange={(e) => q.setCustomer({ ...q.customer, company: e.target.value })} placeholder="Company" className="w-full rounded-md border border-gray-300 px-3 py-2" />
-                  <input value={q.customer.email} onChange={(e) => q.setCustomer({ ...q.customer, email: e.target.value })} placeholder="Email" className="w-full rounded-md border border-gray-300 px-3 py-2" />
-                  <input value={q.customer.phone} onChange={(e) => q.setCustomer({ ...q.customer, phone: e.target.value })} placeholder="Phone" className="w-full rounded-md border border-gray-300 px-3 py-2" />
-                </div>
-              </div>
-
-              <div className="bg-white rounded-xl shadow-sm border p-6">
-                <h2 className="text-lg font-semibold text-gray-900 mb-4">Items</h2>
-                <div className="overflow-x-auto">
-                  <table className="min-w-full text-sm">
-                    <thead>
-                      <tr className="text-left text-gray-600">
-                        <th className="p-2">Product</th>
-                        <th className="p-2">Description</th>
-                        <th className="p-2">Qty</th>
-                        <th className="p-2">Unit Price</th>
-                        <th className="p-2">Tax %</th>
-                        <th className="p-2">Line Total</th>
-                        <th className="p-2"></th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {q.items.map((it, i) => (
-                        <tr key={i} className="border-t">
-                          <td className="p-2"><input value={it.product} onChange={(e) => q.updateItem(i, "product", e.target.value)} className="w-full rounded-md border border-gray-300 px-2 py-1" /></td>
-                          <td className="p-2"><input value={it.description} onChange={(e) => q.updateItem(i, "description", e.target.value)} className="w-full rounded-md border border-gray-300 px-2 py-1" /></td>
-                          <td className="p-2"><input type="number" min="0" value={it.qty} onChange={(e) => q.updateItem(i, "qty", e.target.value)} className="w-full rounded-md border border-gray-300 px-2 py-1" /></td>
-                          <td className="p-2"><input type="number" min="0" step="0.01" value={it.price} onChange={(e) => q.updateItem(i, "price", e.target.value)} className="w-full rounded-md border border-gray-300 px-2 py-1" /></td>
-                          <td className="p-2"><input type="number" min="0" step="0.1" value={it.tax} onChange={(e) => q.updateItem(i, "tax", e.target.value)} className="w-full rounded-md border border-gray-300 px-2 py-1" /></td>
-                          <td className="p-2 text-right">{(it.qty * it.price * (1 + it.tax / 100)).toFixed(2)}</td>
-                          <td className="p-2 text-right"><button onClick={() => q.removeItem(i)} className="px-3 py-1 rounded-md bg-red-50 text-red-600 hover:bg-red-100">Remove</button></td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-                <div className="flex justify-between mt-4">
-                  <button onClick={q.addItem} className="px-4 py-2 bg-gray-100 text-gray-900 rounded-md hover:bg-gray-200">Add Item</button>
-                  <div className="w-64">
-                    <div className="flex justify-between"><span className="text-gray-600">Subtotal</span><span className="font-semibold">{q.subtotal.toFixed(2)} {q.details.currency}</span></div>
-                    <div className="flex justify-between"><span className="text-gray-600">Tax</span><span className="font-semibold">{q.taxTotal.toFixed(2)} {q.details.currency}</span></div>
-                    <div className="flex justify-between text-lg"><span className="text-gray-900">Total</span><span className="font-bold text-[#3D56A6]">{q.total.toFixed(2)} {q.details.currency}</span></div>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div className="space-y-6">
-              <div className="bg-white rounded-xl shadow-sm border p-6">
-                <h2 className="text-lg font-semibold text-gray-900 mb-4">Details</h2>
-                <div className="grid grid-cols-1 gap-4">
-                  <input value={q.details.number} onChange={(e) => q.setDetails({ ...q.details, number: e.target.value })} placeholder="Quotation number" className="w-full rounded-md border border-gray-300 px-3 py-2" />
-                  <input type="date" value={q.details.date} onChange={(e) => q.setDetails({ ...q.details, date: e.target.value })} className="w-full rounded-md border border-gray-300 px-3 py-2" />
-                  <input type="date" value={q.details.expires} onChange={(e) => q.setDetails({ ...q.details, expires: e.target.value })} className="w-full rounded-md border border-gray-300 px-3 py-2" />
-                  <select value={q.details.currency} onChange={(e) => q.setDetails({ ...q.details, currency: e.target.value })} className="w-full rounded-md border border-gray-300 px-3 py-2">
-                    <option value="THB">THB</option>
-                    <option value="USD">USD</option>
-                    <option value="EUR">EUR</option>
-                    <option value="GBP">GBP</option>
-                  </select>
-                  <input value={q.details.salesperson} onChange={(e) => q.setDetails({ ...q.details, salesperson: e.target.value })} placeholder="Salesperson" className="w-full rounded-md border border-gray-300 px-3 py-2" />
-                </div>
-              </div>
-
-              <div className="bg-white rounded-xl shadow-sm border p-6">
-                <h2 className="text-lg font-semibold text-gray-900 mb-4">CRM</h2>
-                <div className="grid grid-cols-1 gap-4">
-                  <select value={q.crm.stage} onChange={(e) => q.setCrm({ ...q.crm, stage: e.target.value })} className="w-full rounded-md border border-gray-300 px-3 py-2">
-                    <option>Draft</option>
-                    <option>Sent</option>
-                    <option>Won</option>
-                    <option>Lost</option>
-                    <option>Cancelled</option>
-                  </select>
-                  <input type="number" min="0" max="100" value={q.crm.probability} onChange={(e) => q.setCrm({ ...q.crm, probability: Number(e.target.value) })} placeholder="Probability %" className="w-full rounded-md border border-gray-300 px-3 py-2" />
-                  <input type="datetime-local" value={q.crm.nextActivity} onChange={(e) => q.setCrm({ ...q.crm, nextActivity: e.target.value })} className="w-full rounded-md border border-gray-300 px-3 py-2" />
-                  <textarea value={q.crm.note} onChange={(e) => q.setCrm({ ...q.crm, note: e.target.value })} placeholder="Notes" className="w-full rounded-md border border-gray-300 px-3 py-2" />
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div className="mt-8 print:mt-0 hidden print:block" id="quotation-document" aria-hidden="true">
-            <QuotationDocument q={q} />
+    <main className="min-h-screen bg-gray-50">
+      <Navigation />
+      <div className="max-w-7xl mx-auto py-10 px-4 sm:px-6 lg:px-8">
+        <div className="flex justify-between items-center mb-8">
+          <div className="flex items-center gap-4">
+            <button
+              onClick={() => window.location.href = "/admin.html"}
+              className="p-2 -ml-2 rounded-full hover:bg-gray-100 text-gray-600 transition-colors"
+              title="Back to List"
+            >
+              <ArrowLeft className="w-6 h-6" />
+            </button>
+            <h1 className="text-3xl font-bold text-gray-900 flex items-center gap-3">
+              <ClipboardList className="w-8 h-8" />
+              New Quotation
+            </h1>
           </div>
         </div>
-      </section>
-      </main>
+
+        {/* Codes Box */}
+        <div className="bg-white rounded-xl shadow-lg border border-gray-400 p-6 space-y-8 mb-8">
+           <h2 className="text-xl font-bold text-[#2D4485]">Codes</h2>
+           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+             <div>
+               <label className="block text-sm font-medium text-gray-700 mb-1">Quotation Number</label>
+               <input value={q.details.number} onChange={(e) => q.setDetails({ ...q.details, number: e.target.value })} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:ring-2 focus:ring-[#2D4485]/20 focus:border-[#2D4485] outline-none" placeholder="Quotation number" />
+             </div>
+             <div>
+               <label className="block text-sm font-medium text-gray-700 mb-1">Date</label>
+               <DateField value={q.details.date} onChange={(val) => q.setDetails({ ...q.details, date: val })} />
+             </div>
+          </div>
+        </div>
+
+        {/* EIT Box */}
+        <div className="bg-white rounded-xl shadow-lg border border-gray-400 p-6 space-y-8 mb-8">
+           <h2 className="text-xl font-bold text-[#2D4485]">EIT/Einstein organization</h2>
+           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+             <div>
+               <label className="block text-sm font-medium text-gray-700 mb-1">From</label>
+               <select 
+                 value={q.details.eit || ""} 
+                 onChange={(e) => {
+                   const val = e.target.value
+                   if (!val) {
+                      q.setDetails({ 
+                        ...q.details, 
+                        eit: null,
+                        salesPerson: "",
+                        eitMobile: "",
+                        eitTelephone: "",
+                        eitFax: "",
+                        eitAddress: "" 
+                      })
+                      return
+                   }
+                   const selected = q.eitOptions.find(o => String(o.id) === val)
+                   if (selected) {
+                     q.setDetails({ 
+                       ...q.details, 
+                       eit: selected.id,
+                       salesPerson: selected.organization_name,
+                       eitMobile: selected.eit_mobile || "",
+                       eitTelephone: selected.eit_telephone || "",
+                       eitFax: selected.eit_fax || "",
+                       eitAddress: selected.address || "" 
+                     })
+                   }
+                 }} 
+                 className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:ring-2 focus:ring-[#2D4485]/20 focus:border-[#2D4485] outline-none"
+               >
+                 <option value="">Select Organization</option>
+                 {q.eitOptions.map(opt => (
+                   <option key={opt.id} value={opt.id}>{opt.organization_name}</option>
+                 ))}
+               </select>
+             </div>
+             <div>
+               <label className="block text-sm font-medium text-gray-700 mb-1">Mobile</label>
+               <input value={q.details.eitMobile} onChange={(e) => q.setDetails({ ...q.details, eitMobile: e.target.value })} className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:ring-2 focus:ring-[#2D4485]/20 focus:border-[#2D4485] outline-none" placeholder="Mobile" />
+             </div>
+           </div>
+           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+             <div>
+               <label className="block text-sm font-medium text-gray-700 mb-1">Telephone</label>
+               <input value={q.details.eitTelephone} onChange={(e) => q.setDetails({ ...q.details, eitTelephone: e.target.value })} className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:ring-2 focus:ring-[#2D4485]/20 focus:border-[#2D4485] outline-none" placeholder="Telephone" />
+             </div>
+             <div>
+               <label className="block text-sm font-medium text-gray-700 mb-1">Fax</label>
+               <input value={q.details.eitFax} onChange={(e) => q.setDetails({ ...q.details, eitFax: e.target.value })} className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:ring-2 focus:ring-[#2D4485]/20 focus:border-[#2D4485] outline-none" placeholder="Fax" />
+             </div>
+           </div>
+        </div>
+
+        {/* Customer Information Box */}
+        <div className="bg-white rounded-xl shadow-lg border border-gray-400 p-6 space-y-8 mb-8">
+          <h2 className="text-xl font-bold text-[#2D4485]">Customer Information</h2>
+          
+
+
+          <h3 className="text-base font-bold text-gray-900 pt-2">Customer Company</h3>
+
+          {/* Company Name (50% width) */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+             <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Company Name</label>
+                <CustomerCombobox
+                  value={q.customer.company}
+                  options={q.customerOptions}
+                  onChange={(val) => {
+                    const match = q.customerOptions.find(c => c.customer_name === val)
+                    if (match) {
+                      q.setCustomer({ 
+                        ...q.customer, 
+                        company: val,
+                        taxId: match.tax_id || q.customer.taxId,
+                        address: match.address || q.customer.address,
+                        telephone: match.phone || q.customer.telephone,
+                        attn: match.contact || q.customer.attn,
+                        email: match.email || q.customer.email
+                      })
+                    } else {
+                      q.setCustomer({ ...q.customer, company: val })
+                    }
+                  }}
+                />
+              </div>
+             <div>
+               <label className="block text-sm font-medium text-gray-700 mb-1">Tax ID</label>
+               <input value={q.customer.taxId} onChange={(e) => q.setCustomer({ ...q.customer, taxId: e.target.value })} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:ring-2 focus:ring-[#2D4485]/20 focus:border-[#2D4485] outline-none" placeholder="Tax ID" />
+             </div>
+          </div>
+
+          {/* Telephone / Fax / Address */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+             <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Telephone</label>
+                <input value={q.customer.telephone} onChange={(e) => q.setCustomer({ ...q.customer, telephone: e.target.value })} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:ring-2 focus:ring-[#2D4485]/20 focus:border-[#2D4485] outline-none" placeholder="Telephone" />
+            </div>
+            <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Fax</label>
+                <input value={q.customer.fax} onChange={(e) => q.setCustomer({ ...q.customer, fax: e.target.value })} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:ring-2 focus:ring-[#2D4485]/20 focus:border-[#2D4485] outline-none" placeholder="Fax" />
+            </div>
+             <div className="md:col-span-2">
+               <label className="block text-sm font-medium text-gray-700 mb-1">Address</label>
+               <textarea value={q.customer.address} onChange={(e) => q.setCustomer({ ...q.customer, address: e.target.value })} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:ring-2 focus:ring-[#2D4485]/20 focus:border-[#2D4485] outline-none" rows="2" placeholder="Address" />
+             </div>
+          </div>
+
+          <h3 className="text-base font-bold text-gray-900 pt-2">Customer Responsible</h3>
+
+          {/* Attn / Div / Mobile */}
+           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Attention(Attn.)</label>
+                <input value={q.customer.attn} onChange={(e) => q.setCustomer({ ...q.customer, attn: e.target.value })} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:ring-2 focus:ring-[#2D4485]/20 focus:border-[#2D4485] outline-none" placeholder="Attention" />
+            </div>
+            <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Division(Div.)</label>
+                <input value={q.customer.div} onChange={(e) => q.setCustomer({ ...q.customer, div: e.target.value })} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:ring-2 focus:ring-[#2D4485]/20 focus:border-[#2D4485] outline-none" placeholder="Division" />
+            </div>
+            <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Mobile</label>
+                <input value={q.customer.mobile} onChange={(e) => q.setCustomer({ ...q.customer, mobile: e.target.value })} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:ring-2 focus:ring-[#2D4485]/20 focus:border-[#2D4485] outline-none" placeholder="Mobile" />
+            </div>
+          </div>
+        </div>
+
+
+
+        {/* Quotation Description Box */}
+        <div className="bg-white rounded-xl shadow-lg border border-gray-400 p-6 mb-8">
+           <div className="flex justify-between items-center mb-4">
+             <h2 className="text-xl font-bold text-[#2D4485]">Quotation Description</h2>
+             <button onClick={q.addItem} className="inline-flex items-center gap-2 rounded-full px-4 py-2 bg-[#2D4485]/10 text-[#2D4485] hover:bg-[#2D4485]/15">
+               <Plus className="w-4 h-4" />
+               <span className="text-sm font-medium">Add Item</span>
+             </button>
+           </div>
+           <div className="overflow-x-auto">
+             <table className="w-full text-left border-collapse">
+               <thead className="bg-gray-50 text-gray-600 uppercase text-xs font-semibold">
+                 <tr>
+                   <th className="p-3 border-b w-16">Item</th>
+                   <th className="p-3 border-b">Model</th>
+                   <th className="p-3 border-b">Description</th>
+                   <th className="p-3 border-b w-32">Price</th>
+                   <th className="p-3 border-b w-20">Quantity</th>
+                   <th className="p-3 border-b w-32">Total (Baht)</th>
+                   <th className="p-3 border-b w-12"></th>
+                 </tr>
+               </thead>
+               <tbody className="divide-y divide-gray-100">
+                 {q.items.map((item, i) => (
+                   <tr key={i} className="hover:bg-gray-50 transition border-b border-gray-100">
+                     <td className="p-3 text-center text-sm text-gray-700">
+                       {i + 1}
+                     </td>
+                     <td className="p-3">
+                       <input value={item.model} onChange={(e) => q.updateItem(i, "model", e.target.value)} className="w-full bg-transparent border-b border-gray-300 px-2 py-1 text-sm focus:border-[#2D4485] outline-none" placeholder="Model" />
+                     </td>
+                    <td className="p-3">
+                      <input value={item.description} onChange={(e) => q.updateItem(i, "description", e.target.value)} className="w-full bg-transparent border-b border-gray-300 px-2 py-1 text-sm focus:border-[#2D4485] outline-none" placeholder="Description" />
+                    </td>
+                    <td className="p-3">
+                      <input 
+                        type="text" 
+                        value={item.price} 
+                        onChange={(e) => q.updateItem(i, "price", e.target.value)} 
+                        onBlur={(e) => {
+                          const val = parseNumber(e.target.value)
+                          if (!isNaN(val)) {
+                            q.updateItem(i, "price", val.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }))
+                          }
+                        }}
+                        className="w-full bg-transparent border-b border-gray-300 px-2 py-1 text-sm focus:border-[#2D4485] outline-none" 
+                      />
+                    </td>
+                    <td className="p-3">
+                      <input type="number" value={item.qty} onChange={(e) => q.updateItem(i, "qty", e.target.value)} className="w-full bg-transparent border-b border-gray-300 px-2 py-1 text-sm focus:border-[#2D4485] outline-none" />
+                    </td>
+                     <td className="p-3 text-right text-sm text-gray-700">
+                       {(parseNumber(item.qty || 0) * parseNumber(item.price || 0)).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                     </td>
+                     <td className="p-3 text-right">
+                       <button onClick={() => q.removeItem(i)} className="text-red-600 hover:text-red-800" title="Delete"><Trash className="w-4 h-4" /></button>
+                     </td>
+                   </tr>
+                 ))}
+               </tbody>
+             </table>
+           </div>
+           <div className="flex justify-end mt-4">
+             <div className="w-64 space-y-2">
+               <div className="flex justify-between text-base font-bold text-gray-900"><span>Total:</span> <span>{q.total.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span></div>
+               <div className="flex justify-between text-base font-bold text-gray-900"><span>VAT 7%:</span> <span>{(q.total * 0.07).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span></div>
+               <div className="flex justify-between text-base font-bold text-[#2D4485] pt-2 border-t"><span>Grand Total:</span> <span>{(q.total * 1.07).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span></div>
+             </div>
+           </div>
+        </div>
+        
+        {/* Terms & Conditions Box */}
+        <div className="mb-8">
+           <div className="bg-white rounded-xl shadow-lg border border-gray-400 p-6">
+             <h2 className="text-xl font-bold text-[#2D4485] mb-4">Terms & Conditions</h2>
+             <div className="space-y-4">
+                {/* Row 1: Trade Terms, Validity, Delivery */}
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  <div>
+                     <label className="block text-sm font-medium text-gray-700 mb-1">Trade Terms</label>
+                     <input value={q.details.tradeTerms} onChange={(e) => q.setDetails({ ...q.details, tradeTerms: e.target.value })} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:ring-2 focus:ring-[#2D4485]/20 focus:border-[#2D4485] outline-none" placeholder="Trade Terms" />
+                  </div>
+                  <div>
+                     <label className="block text-sm font-medium text-gray-700 mb-1">Validity</label>
+                     <input value={q.details.validity} onChange={(e) => q.setDetails({ ...q.details, validity: e.target.value })} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:ring-2 focus:ring-[#2D4485]/20 focus:border-[#2D4485] outline-none" placeholder="Validity" />
+                  </div>
+                  <div>
+                     <label className="block text-sm font-medium text-gray-700 mb-1">Delivery</label>
+                     <input value={q.details.delivery} onChange={(e) => q.setDetails({ ...q.details, delivery: e.target.value })} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:ring-2 focus:ring-[#2D4485]/20 focus:border-[#2D4485] outline-none" placeholder="Delivery" />
+                  </div>
+                </div>
+
+                {/* Row 2: Payment Terms */}
+                <div>
+                   <label className="block text-sm font-medium text-gray-700 mb-1">Payment Terms</label>
+                   <textarea 
+                     name="paymentTerms"
+                     value={q.details.paymentTerms} 
+                     onChange={(e) => q.setDetails({ ...q.details, paymentTerms: e.target.value })} 
+                     className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:ring-2 focus:ring-[#2D4485]/20 focus:border-[#2D4485] outline-none" 
+                     rows="4" 
+                     placeholder="Payment terms" 
+                   />
+                </div>
+
+                {/* Row 3: Shipment Location, Invoice Date */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div>
+                     <label className="block text-sm font-medium text-gray-700 mb-1">Shipment Location</label>
+                     <input value={q.details.shipmentLocation} onChange={(e) => q.setDetails({ ...q.details, shipmentLocation: e.target.value })} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:ring-2 focus:ring-[#2D4485]/20 focus:border-[#2D4485] outline-none" placeholder="Shipment Location" />
+                  </div>
+                  <div>
+                     <label className="block text-sm font-medium text-gray-700 mb-1">Invoice Date</label>
+                     <input value={q.details.invoiceDate} onChange={(e) => q.setDetails({ ...q.details, invoiceDate: e.target.value })} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:ring-2 focus:ring-[#2D4485]/20 focus:border-[#2D4485] outline-none" placeholder="Invoice Date" />
+                  </div>
+                </div>
+
+                {/* Row 4: Remark */}
+                <div>
+                   <label className="block text-sm font-medium text-gray-700 mb-1">Remark</label>
+                   <textarea value={q.details.remark} onChange={(e) => q.setDetails({ ...q.details, remark: e.target.value })} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:ring-2 focus:ring-[#2D4485]/20 focus:border-[#2D4485] outline-none" rows="4" placeholder="Remark" />
+                </div>
+             </div>
+           </div>
+        </div>
+
+        <div className="mt-6 flex items-center justify-end gap-3">
+          <button className="px-4 py-2 rounded-md border border-[#2D4485] text-[#2D4485] hover:bg-[#2D4485]/10" onClick={() => window.location.href="/admin.html"}>Cancel</button>
+          <button className="px-4 py-2 rounded-md bg-[#2D4485] text-white hover:bg-[#3D56A6]" onClick={() => setOpenCreateConfirm(true)}>Create QO Form</button>
+        </div>
+
+        {openCreateConfirm && (
+        <div className="fixed inset-0 bg-black/40 z-40" onClick={() => setOpenCreateConfirm(false)}>
+          <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[560px] max-w-[95vw]" onClick={(e)=>e.stopPropagation()}>
+            <div className="bg-white rounded-xl shadow-lg border border-gray-200">
+              <div className="px-4 py-3 border-b border-gray-200 flex items-center justify-between">
+                <div>
+                  <h3 className="font-semibold text-gray-900">Create QO Form</h3>
+                  <div className="text-sm text-gray-600 mt-1">Choose how you want to proceed</div>
+                </div>
+                <button className="text-gray-500 hover:text-gray-900" onClick={() => setOpenCreateConfirm(false)}>✕</button>
+              </div>
+              <div className="p-4 grid grid-cols-3 gap-4">
+                <button
+                  className="w-full px-4 py-2 rounded-md border border-[#2D4485] text-[#2D4485] hover:bg-[#2D4485]/10 min-w-[140px]"
+                  onClick={() => { setOpenCreateConfirm(false); window.location.href = "/admin.html" }}
+                >
+                  Discard
+                </button>
+                <button
+                  className="w-full px-4 py-2 rounded-md bg-[#2D4485] text-white hover:bg-[#3D56A6] min-w-[140px]"
+                  onClick={() => {
+                    const handleSave = async () => {
+                      try {
+                        // --- 1. LocalStorage Save (Legacy/Backup) ---
+                        const company = q.customer.company || "Unknown"
+                        const targetKey = `history:${company}`
+                        
+                        if (q.sourceKey && q.sourceKey !== targetKey && q.sourceIndex !== null) {
+                            try {
+                                const oldDataStr = localStorage.getItem(q.sourceKey)
+                                if (oldDataStr) {
+                                    const oldData = JSON.parse(oldDataStr)
+                                    if (oldData && Array.isArray(oldData.quotations)) {
+                                        oldData.quotations.splice(q.sourceIndex, 1)
+                                        localStorage.setItem(q.sourceKey, JSON.stringify(oldData))
+                                    }
+                                }
+                            } catch(e) { console.error("Error removing old record", e) }
+                        }
+
+                        let data = { customer: q.customer, quotations: [], invoices: [], billingNotes: [] }
+                        try {
+                          const existing = localStorage.getItem(targetKey)
+                          if (existing) {
+                            const parsed = JSON.parse(existing)
+                            if (parsed) data = { ...data, ...parsed }
+                          }
+                        } catch (e) { console.error("Error parsing localStorage", e) }
+
+                        if (!Array.isArray(data.quotations)) data.quotations = []
+                        if (!data.customer || !data.customer.company) data.customer = q.customer
+
+                        const newQuotation = {
+                          id: Date.now(),
+                          savedAt: new Date().toISOString(),
+                          number: q.details.number,
+                          details: q.details,
+                          items: q.items,
+                          total: q.total,
+                          totals: { total: q.total },
+                          customerName: company
+                        }
+
+                        let updateIndex = -1
+                        if (q.sourceKey === targetKey && q.sourceIndex !== null) {
+                             updateIndex = q.sourceIndex
+                        } else {
+                             updateIndex = data.quotations.findIndex(x => x.number === q.details.number)
+                        }
+
+                        if (updateIndex >= 0 && updateIndex < data.quotations.length) {
+                          data.quotations[updateIndex] = newQuotation
+                        } else {
+                          data.quotations.push(newQuotation)
+                        }
+
+                        localStorage.setItem(targetKey, JSON.stringify(data))
+                        
+                        // --- 2. Backend Database Save ---
+                        const backendPayload = {
+                            qo_code: q.details.number,
+                            created_date: q.details.date,
+                            customer_name: q.customer.company || "Unknown",
+                            customer_tax_id: q.customer.taxId || "",
+                            customer_address: q.customer.address || "",
+                            customer_email: q.customer.email || "",
+                            customer_phone: q.customer.telephone || "",
+                            customer_fax: q.customer.fax || "",
+                            cus_respon_attn: q.customer.attn || "",
+                            cus_respon_div: q.customer.div || "",
+                            cus_respon_mobile: q.customer.mobile || "",
+                            eit: q.details.eit,
+                            eit_name: q.details.salesPerson || "",
+                            eit_address: q.details.eitAddress || "",
+                            eit_mobile: q.details.eitMobile || "",
+                            eit_phone: q.details.eitTelephone || "",
+                            eit_fax: q.details.eitFax || "",
+                            trade_terms: q.details.tradeTerms || "",
+                            validity: q.details.validity || "",
+                            delivery: q.details.delivery || "",
+                            payment_terms: q.details.paymentTerms || "",
+                            shipment_location: q.details.shipmentLocation || "",
+                            invoice_date: (q.details.invoiceDate && q.details.invoiceDate !== "SAME AS DELIVERY DATE") ? q.details.invoiceDate : null,
+                            remark: q.details.remark || "",
+                            items: q.items.map(item => ({
+                                item: item.item || "",
+                                model: item.model || "",
+                                description: item.description || "",
+                                qty: item.qty || 1,
+                                price: item.price || 0
+                            }))
+                        }
+                        
+                        // Validate date format for backend
+                        if (backendPayload.invoice_date && !/^\d{4}-\d{2}-\d{2}$/.test(backendPayload.invoice_date)) {
+                             backendPayload.invoice_date = null
+                        }
+
+                        console.log("Saving to backend...", backendPayload)
+                        
+                        let url = `${API_BASE_URL}/api/quotations/`
+                        let method = 'POST'
+                        
+                        if (q.sourceKey === 'api' && q.sourceIndex) {
+                            url = `${API_BASE_URL}/api/quotations/${q.sourceIndex}/`
+                            method = 'PUT'
+                        }
+
+                        const response = await fetch(url, {
+                            method: method,
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify(backendPayload)
+                        })
+
+                        if (!response.ok) {
+                            const errText = await response.text()
+                            console.error("Backend save error:", errText)
+                            throw new Error("Failed to save to database: " + errText)
+                        }
+                        
+                        alert("Quotation saved successfully!")
+                        setOpenCreateConfirm(false)
+                        window.location.href = "/admin.html"
+                      } catch (error) {
+                        console.error(error)
+                        alert("Error saving quotation: " + error.message)
+                      }
+                    }
+                    handleSave()
+                  }}
+                >
+                  Save Changes
+                </button>
+                <button
+                  className="w-full px-4 py-2 rounded-md text-[#2D4485] underline underline-offset-2 hover:text-[#3D56A6] min-w-[140px] whitespace-nowrap text-center"
+                  onClick={() => {
+                    setOpenCreateConfirm(false)
+                    handlePrintPdf()
+                  }}
+                >
+                  Download Form
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Modal removed */}
+
+
+      </div>
+    </main>
   )
 }
 
@@ -305,4 +843,3 @@ ReactDOM.createRoot(document.getElementById("root")).render(
     <QuotationPage />
   </React.StrictMode>,
 )
-

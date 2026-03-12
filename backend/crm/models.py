@@ -1,0 +1,574 @@
+from django.db import models
+from django.contrib.auth.models import User
+from django.db.models.signals import post_save, pre_save
+from django.dispatch import receiver
+from django.utils import timezone
+
+class Customer(models.Model):
+    company_name = models.CharField(max_length=255)
+    tax_id = models.CharField(max_length=50, blank=True)
+    address = models.TextField(blank=True)
+    email = models.EmailField(blank=True)
+    phone = models.CharField(max_length=50, blank=True)
+    cus_fax = models.CharField(max_length=50, blank=True)
+    mobile = models.CharField(max_length=50, blank=True)
+    attn = models.CharField(max_length=255, blank=True)
+    division = models.CharField(max_length=255, blank=True)
+    industry = models.CharField(max_length=100, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return self.company_name
+
+class EIT(models.Model):
+    organization_name = models.CharField(max_length=255)
+    eit_mobile = models.CharField(max_length=50, blank=True, default="000-000-0000")
+    eit_telephone = models.CharField(max_length=50, blank=True, default="02-052-9544")
+    eit_fax = models.CharField(max_length=50, blank=True, default="02-052-9544")
+    address = models.TextField(blank=True, default="1/120 ซอยรามคําแหง 184 \n แขวงมีนบุรี เขตมีนบุรี \n กรุงเทพมหานคร 10510")
+
+    def __str__(self):
+        return self.organization_name
+
+class SupportTicket(models.Model):
+    STATUS_CHOICES = [
+        ('open', 'Open'),
+        ('in_progress', 'In Progress'),
+        ('resolved', 'Resolved'),
+        ('closed', 'Closed'),
+    ]
+    PRIORITY_CHOICES = [
+        ('low', 'Low'),
+        ('medium', 'Medium'),
+        ('high', 'High'),
+        ('critical', 'Critical'),
+    ]
+    
+    ticket_id = models.CharField(max_length=50, unique=True)
+    title = models.CharField(max_length=200)
+    description = models.TextField()
+    customer = models.ForeignKey(Customer, on_delete=models.CASCADE, related_name='tickets')
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='open')
+    priority = models.CharField(max_length=20, choices=PRIORITY_CHOICES, default='medium')
+    assigned_to = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name='assigned_tickets')
+    created_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name='created_tickets')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"#{self.ticket_id} - {self.title}"
+
+class Lead(models.Model):
+    STATUS_CHOICES = [
+        ('new', 'New'),
+        ('contacted', 'Contacted'),
+        ('qualified', 'Qualified'),
+        ('lost', 'Lost'),
+        ('converted', 'Converted'),
+    ]
+    
+    first_name = models.CharField(max_length=100)
+    last_name = models.CharField(max_length=100)
+    company = models.CharField(max_length=200, blank=True)
+    email = models.EmailField()
+    phone = models.CharField(max_length=50, blank=True)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='new')
+    source = models.CharField(max_length=100, blank=True)
+    notes = models.TextField(blank=True)
+    assigned_to = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name='leads')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"{self.first_name} {self.last_name}"
+
+class Quotation(models.Model):
+    qo_code = models.CharField(max_length=100, unique=True, null=True, blank=True)
+    customer = models.ForeignKey(Customer, on_delete=models.SET_NULL, null=True, blank=True, related_name='quotations')
+    eit = models.ForeignKey(EIT, on_delete=models.SET_NULL, null=True, blank=True, related_name='quotations')
+    created_date = models.DateField(default=timezone.now)
+    
+    trade_terms = models.CharField(max_length=255, blank=True)
+    validity = models.CharField(max_length=255, blank=True)
+    delivery = models.CharField(max_length=255, blank=True)
+    payment_terms = models.CharField(max_length=255, blank=True)
+    shipment_location = models.CharField(max_length=255, blank=True)
+    invoice_date = models.DateField(null=True, blank=True)
+    remark = models.TextField(blank=True)
+    
+    # Legacy/System fields
+    doc_type = models.CharField(max_length=50, default="Quotation")
+    created_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="quotations")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"Quotation {self.qo_code}"
+
+class QuotationItem(models.Model):
+    quotation = models.ForeignKey(Quotation, related_name='quotation_items', on_delete=models.CASCADE)
+    quo_item = models.CharField(max_length=255, blank=True)
+    quo_model = models.CharField(max_length=255, blank=True)
+    quo_description = models.TextField(blank=True)
+    quantity = models.IntegerField(default=1)
+    quo_total = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+
+    def __str__(self):
+        return f"{self.quo_item} ({self.quotation.qo_code})"
+
+class BillingNote(models.Model):
+    bn_code = models.CharField(max_length=100, unique=True)
+    customer = models.ForeignKey(Customer, on_delete=models.SET_NULL, null=True, blank=True, related_name='billing_notes')
+    eit = models.ForeignKey(EIT, on_delete=models.SET_NULL, null=True, blank=True, related_name='billing_notes')
+    
+    bn_created_date = models.DateField(default=timezone.now)
+    bn_due_date = models.DateField(null=True, blank=True)
+    
+    bn_amount = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    bn_paid_amount = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    bn_outstanding_balance = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    bn_total = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    
+    bn_remark = models.TextField(blank=True)
+    bn_recipient = models.CharField(max_length=255, blank=True)
+    bn_recipient_receive_date = models.DateField(null=True, blank=True)
+    bn_payee_date = models.DateField(null=True, blank=True)
+    bn_behalf_of = models.CharField(max_length=255, blank=True)
+    bn_name_biller = models.CharField(max_length=255, blank=True)
+    
+    items = models.JSONField(default=list, blank=True)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"Billing Note {self.bn_code}"
+
+class Invoice(models.Model):
+    number = models.CharField(max_length=100, unique=True)
+    customer = models.JSONField(default=dict, blank=True)
+    eit = models.ForeignKey(EIT, on_delete=models.SET_NULL, null=True, blank=True, related_name='invoices')
+    items = models.JSONField(default=list, blank=True)
+    details = models.JSONField(default=dict, blank=True)
+    totals = models.JSONField(default=dict, blank=True)
+    created_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="invoices")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"Invoice {self.number}"
+
+class PurchaseOrder(models.Model):
+    number = models.CharField(max_length=100, unique=True)
+    customer = models.JSONField(default=dict, blank=True)
+    eit = models.ForeignKey(EIT, on_delete=models.SET_NULL, null=True, blank=True, related_name='purchase_orders')
+    extra_fields = models.JSONField(default=dict, blank=True)
+    items = models.JSONField(default=list, blank=True)
+    totals = models.JSONField(default=dict, blank=True)
+    created_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="purchase_orders")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"PO {self.number}"
+
+class Deal(models.Model):
+    title = models.CharField(max_length=200, default="Untitled Deal")
+    customer = models.ForeignKey('Customer', null=True, blank=True, on_delete=models.CASCADE)
+    amount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    currency = models.CharField(max_length=10, default="฿")
+    priority = models.CharField(max_length=20, default="medium")
+    contact = models.CharField(max_length=100, blank=True)
+    email = models.EmailField(blank=True)
+    phone = models.CharField(max_length=50, blank=True)
+    address = models.TextField(blank=True)
+    tax_id = models.CharField(max_length=50, blank=True)
+    items = models.JSONField(default=list, blank=True)
+    notes = models.TextField(blank=True)
+    stage = models.CharField(max_length=50, default="New")
+    created_at = models.DateTimeField(default=timezone.now)
+    expected_close = models.DateField(null=True, blank=True)
+    po_number = models.CharField(max_length=50, blank=True)
+    salesperson = models.CharField(max_length=255, blank=True, default="")
+
+    def __str__(self):
+        return f"{self.title} - {self.amount}"
+
+class Stage(models.Model):
+    name = models.CharField(max_length=100, unique=True)
+    order = models.IntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['order', 'created_at']
+
+    def __str__(self):
+        return self.name
+
+class ActivitySchedule(models.Model):
+    deal = models.ForeignKey(Deal, related_name='activity_schedules', on_delete=models.CASCADE)
+    start_at = models.DateTimeField(null=True, blank=True)
+    due_at = models.DateTimeField(null=True, blank=True)
+    activity_name = models.TextField(blank=True)
+    salesperson = models.CharField(max_length=100, blank=True)
+    customer = models.CharField(max_length=200, blank=True)
+    linked_task = models.ForeignKey('Task', null=True, blank=True, on_delete=models.SET_NULL, related_name='activities')
+    completed = models.BooleanField(default=False)
+    reminder_sent = models.BooleanField(default=False)
+    reminder_day_sent = models.BooleanField(default=False)
+    reminder_week_sent = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+    def __str__(self):
+        return f"{self.customer} - {self.activity_name}"
+
+class UserProfile(models.Model):
+    user = models.OneToOneField(User, on_delete=models.CASCADE, related_name='profile')
+    # Comma-separated list of app names: "Manufacturing,Inventory,CRM,Project Management,Admin"
+    # "all" means access to everything.
+    allowed_apps = models.TextField(default="all", blank=True)
+    profile_picture = models.ImageField(upload_to='profile_pictures/', null=True, blank=True)
+    company = models.CharField(max_length=255, blank=True, null=True)
+
+    def __str__(self):
+        return f"{self.user.username}'s Profile"
+
+class Notification(models.Model):
+    message = models.CharField(max_length=255)
+    created_at = models.DateTimeField(auto_now_add=True)
+    is_read = models.BooleanField(default=False)
+    type = models.CharField(max_length=50, default='info') # info, signup, alert
+
+    def __str__(self):
+        return self.message
+
+class Contact(models.Model):
+    customer = models.ForeignKey(Customer, on_delete=models.CASCADE, related_name='contacts')
+    contact_person = models.CharField(max_length=100)
+    email = models.EmailField()
+    phone = models.CharField(max_length=20)
+
+class Project(models.Model):
+    PRIORITY_CHOICES = [
+        ('none', 'None'),
+        ('low', 'Low'),
+        ('medium', 'Medium'),
+        ('high', 'High'),
+     
+    ]
+    STATUS_CHOICES = [
+        ('planned', 'Planned'),
+        ('in_progress', 'In Progress'),
+        ('completed', 'Completed'),
+        ('on_hold', 'On Hold'),
+    ]
+    name = models.CharField(max_length=200)
+    description = models.TextField(blank=True)
+    customer = models.ForeignKey(Customer, null=True, blank=True, on_delete=models.SET_NULL, related_name='projects')
+    start_date = models.DateField(null=True, blank=True)
+    end_date = models.DateField(null=True, blank=True)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='planned')
+    priority = models.CharField(max_length=10, choices=PRIORITY_CHOICES, default='none')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    def __str__(self):
+        return self.name
+
+class Task(models.Model):
+    PRIORITY_CHOICES = [
+        ('none', 'None'),
+        ('low', 'Low'),
+        ('medium', 'Medium'),
+        ('high', 'High'),
+     
+    ]
+    STATUS_CHOICES = [
+        ('todo', 'To Do'),
+        ('in_progress', 'In Progress'),
+        ('done', 'Done'),
+        ('blocked', 'Blocked'),
+    ]
+    project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name='tasks')
+    title = models.CharField(max_length=200)
+    description = models.TextField(blank=True)
+    assignee = models.CharField(max_length=100, blank=True)
+    due_date = models.DateField(null=True, blank=True)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='todo')
+    priority = models.CharField(max_length=10, choices=PRIORITY_CHOICES, default='none')
+    reminder_sent = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    def __str__(self):
+        return self.title
+@receiver(post_save, sender=User)
+def create_user_profile(sender, instance, created, **kwargs):
+    if created:
+        # Default to no apps for new users, "all" for superusers
+        default_apps = "all" if instance.is_staff else ""
+        UserProfile.objects.create(user=instance, allowed_apps=default_apps)
+
+
+@receiver(post_save, sender=User)
+def save_user_profile(sender, instance, **kwargs):
+    if hasattr(instance, 'profile'):
+        instance.profile.save()
+    else:
+        # Fallback if profile doesn't exist for some reason
+        default_apps = "all" if instance.is_staff else ""
+        UserProfile.objects.create(user=instance, allowed_apps=default_apps)
+
+
+class ManufacturingOrder(models.Model):
+    job_order_code = models.CharField(max_length=50)
+    product = models.CharField(max_length=255, blank=True)
+    product_no = models.CharField(max_length=100, blank=True)
+    quantity = models.PositiveIntegerField(default=1)
+    start_date = models.DateField(null=True, blank=True)
+    complete_date = models.DateField(null=True, blank=True)
+    production_time = models.CharField(max_length=100, blank=True)
+    supplier = models.CharField(max_length=255, blank=True)
+    supplier_date = models.DateField(null=True, blank=True)
+    recipient = models.CharField(max_length=255, blank=True)
+    recipient_date = models.DateField(null=True, blank=True)
+    component_status = models.CharField(max_length=50, blank=True)
+    state = models.CharField(max_length=50, blank=True)
+    items = models.JSONField(default=list, blank=True)
+    item_description = models.CharField(max_length=255, blank=True)
+    item_quantity = models.CharField(max_length=50, blank=True)
+    item_unit = models.CharField(max_length=50, blank=True)
+    po_number = models.CharField(max_length=100, blank=True)
+    responsible_sales_person = models.CharField(max_length=255, blank=True)
+    responsible_production_person = models.CharField(max_length=255, blank=True)
+    customer = models.ForeignKey(Customer, related_name='manufacturing_orders', on_delete=models.SET_NULL, null=True, blank=True)
+    po = models.ForeignKey(PurchaseOrder, related_name='manufacturing_orders', on_delete=models.SET_NULL, null=True, blank=True)
+    
+    # PO File Storage (Binary)
+    po_file_name = models.CharField(max_length=255, blank=True)
+    po_file_type = models.CharField(max_length=100, blank=True)
+    po_file_content = models.BinaryField(null=True, blank=True)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return self.job_order_code
+
+
+class Product(models.Model):
+    code = models.CharField(max_length=100, blank=True, default='')
+    name = models.CharField(max_length=255, blank=True, default='')
+    description = models.TextField(blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return self.name or self.code
+
+
+class ProductVersion(models.Model):
+    product = models.ForeignKey(Product, related_name='versions', on_delete=models.CASCADE)
+    version_code = models.CharField(max_length=100)
+    description = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"{self.product.name} {self.version_code}"
+
+
+class ProductType(models.Model):
+    version = models.ForeignKey(ProductVersion, related_name='types', on_delete=models.CASCADE)
+    type_code = models.CharField(max_length=100)
+    description = models.TextField(blank=True)
+
+    def __str__(self):
+        return self.type_code
+
+
+class System(models.Model):
+    type = models.ForeignKey(ProductType, related_name='systems', on_delete=models.CASCADE)
+    name = models.CharField(max_length=255)
+
+    def __str__(self):
+        return self.name
+
+
+class Component(models.Model):
+    part_number = models.CharField(max_length=100)
+    name = models.CharField(max_length=255)
+    unit = models.CharField(max_length=50)
+
+    class Meta:
+        db_table = 'bom_component'
+
+    def __str__(self):
+        return self.part_number
+
+
+class PermissionControl(models.Model):
+    user = models.OneToOneField(User, on_delete=models.CASCADE, related_name='permission_control')
+    user_name = models.CharField(max_length=255)
+    email = models.EmailField(unique=True)
+    password = models.CharField(max_length=128)
+    allow_apps = models.TextField(blank=True, default="")
+
+    def __str__(self):
+        return self.user_name
+
+
+class SystemComponent(models.Model):
+    system = models.ForeignKey(System, related_name='system_components', on_delete=models.CASCADE)
+    component = models.ForeignKey(Component, related_name='system_components', on_delete=models.CASCADE)
+    quantity = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        unique_together = ('system', 'component')
+
+    def __str__(self):
+        return f"{self.system} - {self.component}"
+
+
+class ComponentEntry(models.Model):
+    component_name = models.CharField(max_length=255)
+    quantity = models.IntegerField(default=0)
+
+    class Meta:
+        db_table = 'component'
+
+    def __str__(self):
+        return self.component_name
+
+class EmailLog(models.Model):
+    recipient = models.EmailField()
+    subject = models.CharField(max_length=255)
+    body = models.TextField()
+    sent_at = models.DateTimeField(auto_now_add=True)
+    # Optional: link to a deal if relevant
+    # deal = models.ForeignKey(Deal, null=True, blank=True, on_delete=models.SET_NULL)
+
+    def __str__(self):
+        return f"To: {self.recipient} - {self.subject}"
+
+class EmailAttachment(models.Model):
+    email_log = models.ForeignKey(EmailLog, related_name='attachments', on_delete=models.CASCADE)
+    file = models.FileField(upload_to='email_attachments/')
+    filename = models.CharField(max_length=255, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def save(self, *args, **kwargs):
+        if not self.filename and self.file:
+            self.filename = self.file.name
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return self.filename or "Attachment"
+
+class DealHistory(models.Model):
+    deal = models.ForeignKey(Deal, related_name='history', on_delete=models.CASCADE)
+    from_stage = models.CharField(max_length=50)
+    to_stage = models.CharField(max_length=50)
+    changed_at = models.DateTimeField(auto_now_add=True)
+    # Optional: changed_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL)
+
+    def __str__(self):
+        return f"{self.deal.title}: {self.from_stage} -> {self.to_stage}"
+
+class CustomerPurchaseOrder(models.Model):
+    po_number = models.CharField(max_length=100, blank=True)
+    customer = models.ForeignKey(Customer, related_name='customer_purchase_orders', on_delete=models.SET_NULL, null=True, blank=True)
+
+    
+    # PO File Storage (Binary)
+    po_file_name = models.CharField(max_length=255, blank=True)
+    po_file_type = models.CharField(max_length=100, blank=True)
+    po_file_content = models.BinaryField(null=True, blank=True)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"{self.po_number} - {self.customer}"
+
+class Inventory(models.Model):
+    inventory_product_name = models.CharField(max_length=255, unique=True)
+    inventory_stock = models.IntegerField(default=0)
+    last_updated_day = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return self.inventory_product_name
+
+@receiver(pre_save, sender=ManufacturingOrder)
+def mo_pre_save_inventory_check(sender, instance, **kwargs):
+    if instance.pk:
+        try:
+            old_instance = ManufacturingOrder.objects.get(pk=instance.pk)
+            instance._old_state = old_instance.state
+        except ManufacturingOrder.DoesNotExist:
+            instance._old_state = None
+    else:
+        instance._old_state = None
+
+@receiver(post_save, sender=ManufacturingOrder)
+def update_inventory_on_mo_finish(sender, instance, created, **kwargs):
+    old_state = getattr(instance, '_old_state', None)
+    # Check if transitioning to 'Finished'
+    # Note: Using case-insensitive check if needed, but 'Finished' is the standard per context
+    if instance.state == 'Finished' and old_state != 'Finished':
+        if instance.product_no:
+            # Import/Add to Inventory
+            # Use get_or_create to handle existence
+            inv, _ = Inventory.objects.get_or_create(
+                inventory_product_name=instance.product_no,
+                defaults={'inventory_stock': 0}
+            )
+            # Add the quantity from Manufacturing Order
+            inv.inventory_stock += int(instance.quantity or 0)
+            inv.save()
+
+class Delivery(models.Model):
+    STATUS_CHOICES = [
+        ('pending', 'Pending'),
+        ('delivered', 'Delivered'),
+    ]
+
+    inventory_product_name = models.ForeignKey(Inventory, on_delete=models.CASCADE, related_name='deliveries', null=True, blank=True)
+    order_amount = models.IntegerField(default=0)
+    delivery_status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='pending')
+    company_name = models.ForeignKey(Customer, on_delete=models.CASCADE, related_name='deliveries', null=True, blank=True)
+    tracking_number = models.CharField(max_length=100, blank=True)
+    courier = models.CharField(max_length=100, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"Delivery {self.tracking_number} - {self.company_name}"
+
+@receiver(pre_save, sender=Delivery)
+def delivery_pre_save_status_check(sender, instance, **kwargs):
+    if instance.pk:
+        try:
+            old_instance = Delivery.objects.get(pk=instance.pk)
+            instance._old_status = old_instance.delivery_status
+        except Delivery.DoesNotExist:
+            instance._old_status = None
+    else:
+        instance._old_status = None
+
+@receiver(post_save, sender=Delivery)
+def update_inventory_on_delivery_status_change(sender, instance, created, **kwargs):
+    old_status = getattr(instance, '_old_status', None)
+    new_status = instance.delivery_status
+    
+    # If no product linked, we cannot update stock
+    if not instance.inventory_product_name:
+        return
+
+    # Case 1: Transition TO 'delivered' -> Subtract stock
+    if new_status == 'delivered' and old_status != 'delivered':
+        instance.inventory_product_name.inventory_stock -= int(instance.order_amount or 0)
+        instance.inventory_product_name.save()
+        
+    # Case 2: Transition FROM 'delivered' TO something else (e.g. 'pending') -> Add stock back (revert)
+    elif old_status == 'delivered' and new_status != 'delivered':
+        instance.inventory_product_name.inventory_stock += int(instance.order_amount or 0)
+        instance.inventory_product_name.save()
+

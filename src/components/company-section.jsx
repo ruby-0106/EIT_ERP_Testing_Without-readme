@@ -1,47 +1,57 @@
+import { BarChart3, Workflow, ShieldCheck, Clock } from "lucide-react"
+ 
 const benefits = [
   {
-    title: "Real-time Data",
-    description: "Access live insights across all operations",
-    icon: "⚡",
+    title: "Real‑time visibility",
+    description: "Live operational metrics across production, inventory and sales",
+    icon: BarChart3,
+    color: "text-[#2D4485]",
+    bg: "bg-blue-50",
   },
   {
-    title: "Integrated Operations",
-    description: "Seamlessly connected departments and workflows",
-    icon: "🔗",
+    title: "Integrated workflows",
+    description: "Connected processes from quotation to delivery",
+    icon: Workflow,
+    color: "text-[#2D4485]",
+    bg: "bg-blue-50",
   },
   {
-    title: "Cost Savings",
-    description: "Reduce operational overhead by up to 40%",
-    icon: "💰",
+    title: "Security first",
+    description: "Role-based access and audit-friendly activity logs",
+    icon: ShieldCheck,
+    color: "text-[#2D4485]",
+    bg: "bg-blue-50",
   },
   {
-    title: "Fast Deployment",
-    description: "Live in days, not months",
-    icon: "🚀",
+    title: "Responsive operations",
+    description: "Fast updates and alerts for time-critical tasks",
+    icon: Clock,
+    color: "text-[#2D4485]",
+    bg: "bg-blue-50",
   },
 ]
 
 export default function CompanySection() {
   return (
-    <section className="w-full bg-white py-20 px-4 sm:px-6 lg:px-8">
+    <section className="w-full bg-white py-12 px-4 sm:px-6 lg:px-8">
       <div className="max-w-7xl mx-auto">
-        <div className="text-center mb-16">
-          <h2 className="text-3xl sm:text-4xl font-bold text-foreground mb-4">
-            Trusted by precision manufacturing teams globally.
-          </h2>
-          <p className="text-lg text-muted-foreground max-w-3xl mx-auto">
-            EIT Lasertechnik specializes in laser technology and manufacturing solutions. Our ERP system is designed
-            specifically for industrial workflows, helping teams manage complex operations with precision and
-            efficiency.
+        <div className="text-left mb-10">
+          <h2 className="text-2xl sm:text-3xl font-bold text-gray-900">Core capabilities</h2>
+          <p className="text-gray-600 mt-2 max-w-3xl">
+            Purpose-built for a single organization. Focused on operational excellence and consistency across teams.
           </p>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
           {benefits.map((benefit) => (
-            <div key={benefit.title} className="flex flex-col items-center text-center">
-              <div className="text-5xl mb-4">{benefit.icon}</div>
-              <h3 className="text-lg font-bold text-foreground mb-2">{benefit.title}</h3>
-              <p className="text-muted-foreground text-sm">{benefit.description}</p>
+            <div key={benefit.title} className="flex items-start gap-4 p-5 bg-gray-50 rounded-xl">
+              <div className={`p-3 rounded-lg ${benefit.bg} ${benefit.color}`}>
+                <benefit.icon className="w-6 h-6" strokeWidth={1.5} />
+              </div>
+              <div>
+                <h3 className="text-base font-semibold text-gray-900">{benefit.title}</h3>
+                <p className="text-sm text-gray-600 mt-1">{benefit.description}</p>
+              </div>
             </div>
           ))}
         </div>

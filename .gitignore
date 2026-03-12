@@ -19,9 +19,38 @@ yarn-error.log*
 # env files
 .env*
 
+# local scripts
+restore_views.py
+update_eit_standalone.py
+
 # vercel
 .vercel
 
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# python / django
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+env/
+venv/
+.venv/
+pip-log.txt
+pip-delete-this-directory.txt
+db.sqlite3
+staticfiles/
+media/
+*.sqlite3
+
+# logs
+logs
+*.log
+backend/debug_thread.log
+
+# local editor / temp files
+*.swp
+tmp_models_*.py
